@@ -1,3 +1,6 @@
+# Live streaming upgrade
+For continuous WebRTC live video, see [the live streaming setup guide](README-live.md). The original snapshot mode remains available below.
+
 # Saketh CCTV cloud dashboard (Vercel)
 
 This separate deployment uses serverless HTTPS requests and a private Blob store, not the original local Python server. It stores only the latest JPEG snapshot from each camera, not continuous recordings or motion history.

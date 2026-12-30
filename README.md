@@ -70,3 +70,6 @@ Continuous video recording, foreground-service capture with visible notification
 
 ## Vercel remote snapshot dashboard
 The separate cloud deployment is in [cloud/](cloud/README.md). Configure private storage and credentials before using remote camera uploads; the original local server is unchanged.
+
+## WebRTC live streaming
+For direct real-time video and optional TURN relay, see [cloud/README-live.md](cloud/README-live.md).

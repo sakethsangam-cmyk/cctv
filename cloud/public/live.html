@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saketh CCTV — Live viewer</title><link rel="stylesheet" href="/live.css"></head>
+<body><header><strong>◉ Saketh CCTV</strong><nav><a href="/camera.html">Phone camera</a> · <a href="/">Snapshots</a></nav></header><main>
+<h1>Live cameras</h1><p>Real-time WebRTC video from your two smartphones. The media flows directly between devices when possible.</p>
+<form class="panel" id="login"><h2>Viewer access</h2><div class="controls"><input id="password" type="password" autocomplete="current-password" placeholder="Viewer password" aria-label="Viewer password" required><button>Sign in</button></div><p id="loginmsg" class="err" role="status"></p></form>
+<section id="viewer" hidden><div class="controls"><button id="logout" class="secondary">Sign out</button><span id="relay" class="warning"></span></div><div class="grid" id="cameras"></div><p class="note">Start the camera page on each phone first, then connect the corresponding slot. Only one viewer connection per camera is supported. If a connection fails, restart pairing on both devices.</p></section>
+<footer>Live mode does not save video or upload frames to Blob storage. Signaling uses private storage.</footer></main>
+<script type="module" src="/viewer.js"></script></body></html>
