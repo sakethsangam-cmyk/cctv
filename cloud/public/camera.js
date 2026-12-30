@@ -21,6 +21,7 @@ $('form').onsubmit=async ev=>{
   signal=new Signal(id,'camera',token);const config=await signal.config();
   if(run!==generation)return;
   $('relay').textContent=config.relayConfigured?'TURN relay configured.':'Direct WebRTC mode. Some remote networks require a TURN relay.';
+  if(typeof RTCPeerConnection==='undefined')throw Error('This WebView does not support WebRTC. Update Android System WebView.');
   if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera access requires HTTPS and a compatible browser.');
   const capture=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:20,max:30}},audio:false});
   if(run!==generation){capture.getTracks().forEach(t=>t.stop());return}
@@ -32,7 +33,7 @@ $('form').onsubmit=async ev=>{
   // Ignore offers created before this pairing window (allow 30s clock skew).
   while(run===generation&&Date.now()-start<120000){
    const out=await signal.request('offer');if(run!==generation)return;
-   if(out.signal&&out.signal.session!==lastSession&&out.signal.createdAt>=start-30000){offer=out.signal;break}
+   if(out.signal&&out.signal.session!==lastSession&&(!config.serverTime||out.signal.createdAt>=config.serverTime-30000)){offer=out.signal;break}
    await wait(2500);
   }
   if(run!==generation)return;

@@ -13,6 +13,7 @@ function status(s,label,state,msg){s.pill.textContent=label;s.pill.dataset.state
 function disconnect(s){s.run++;if(s.pc){s.pc.onconnectionstatechange=null;s.pc.close();s.pc=null}s.video.srcObject=null;s.video.hidden=true;s.connect.disabled=false;s.stop.disabled=true;status(s,'Offline','idle','Not connected.')}
 async function connect(s){
  if(!password||s.connect.disabled)return;
+ if(typeof RTCPeerConnection==='undefined'){status(s,'Unsupported','failed','Update Android System WebView to enable live video.');return;}
  const run=++s.run,signal=new Signal(s.id,'viewer',password);let pc;
  s.connect.disabled=true;s.stop.disabled=false;status(s,'Pairing','idle','Creating a connection offer…');
  try{
@@ -22,7 +23,7 @@ async function connect(s){
   pc.ontrack=ev=>{if(run!==s.run)return;s.video.srcObject=ev.streams[0]||new MediaStream([ev.track]);s.video.hidden=false;s.video.play().catch(()=>{})};
   iceConnection(pc,v=>{if(run===s.run){status(s,v==='connected'?'Live':v,v,connectionMessage(v,cfg.relayConfigured));if(v==='failed')s.video.hidden=true}});
   await pc.setLocalDescription(await pc.createOffer());await gather(pc);if(run!==s.run)return;
-  const session=crypto.randomUUID();
+  const session=typeof crypto.randomUUID==='function'?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),(b,i)=>((i===4||i===6||i===8||i===10)?'-':'')+b.toString(16).padStart(2,'0')).join('');
   await signal.request('offer',{method:'POST',body:{session,description:pc.localDescription.toJSON()}});
   if(run!==s.run)return;
   status(s,'Waiting','idle','Offer sent. Waiting for the phone to answer…');

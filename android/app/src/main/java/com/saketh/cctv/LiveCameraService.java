@@ -34,6 +34,9 @@ public class LiveCameraService extends Service {
     private boolean captureStarted;
     private String cameraId,token;
     private String lastSession="";
+    private long initialServerTime;
+    private volatile String captureFailure;
+    private boolean useCamera1;
     private static final long PAIRING_MS=120000;
 
     @Override public IBinder onBind(Intent intent){return null;}
@@ -50,7 +53,7 @@ public class LiveCameraService extends Service {
         if(!START.equals(i.getAction())||running)return START_NOT_STICKY;
         cameraId=i.getStringExtra("camera");token=i.getStringExtra("token");
         if(!("camera1".equals(cameraId)||"camera2".equals(cameraId))||token==null||token.isEmpty()){stopSelf();return START_NOT_STICKY;}
-        running=true;status="Starting visible background camera…";
+        running=true;status="Starting visible background camera…";CctvApplication.stage(this,"Starting foreground service");
         try{
             if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION,note(status),ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
             else startForeground(NOTIFICATION,note(status));
@@ -73,6 +76,7 @@ public class LiveCameraService extends Service {
     }
     private void update(String s){
         status=s;
+        // The explicit stage is saved without credentials or raw server data.
         if(!stopping)try{getSystemService(NotificationManager.class).notify(NOTIFICATION,note(s));}catch(Exception ignored){}
     }
     private JSONObject call(String op,JSONObject body)throws Exception{
@@ -109,24 +113,52 @@ public class LiveCameraService extends Service {
         return servers;
     }
     private void prepareCapture()throws Exception{
+        CctvApplication.stage(this,"Initializing WebRTC");
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(getApplicationContext()).createInitializationOptions());
         egl=EglBase.create();
         factory=PeerConnectionFactory.builder()
-          .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(),true,true))
-          .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext())).createPeerConnectionFactory();
-        CameraEnumerator enumerator=Camera2Enumerator.isSupported(this)?new Camera2Enumerator(this):new Camera1Enumerator(true);
-        for(String name:enumerator.getDeviceNames())if(enumerator.isBackFacing(name)){capturer=enumerator.createCapturer(name,null);if(capturer!=null)break;}
-        if(capturer==null)for(String name:enumerator.getDeviceNames()){capturer=enumerator.createCapturer(name,null);if(capturer!=null)break;}
-        if(capturer==null)throw new IOException("No camera available");
+          .setVideoEncoderFactory(new SoftwareVideoEncoderFactory())
+          .setVideoDecoderFactory(new SoftwareVideoDecoderFactory()).createPeerConnectionFactory();
         texture=SurfaceTextureHelper.create("CCTV-Capture",egl.getEglBaseContext());
         source=factory.createVideoSource(false);
-        capturer.initialize(texture,getApplicationContext(),source.getCapturerObserver());
-        capturer.startCapture(640,480,20);captureStarted=true;
+        // Camera1 is the compatibility mode for older phones. Camera2 is the fallback.
+        useCamera1=true;
+        try{startCaptureWith(new Camera1Enumerator(true));}
+        catch(Exception e){
+            disposeCapturer();
+            if(!Camera2Enumerator.isSupported(this))throw e;
+            useCamera1=false;startCaptureWith(new Camera2Enumerator(this));
+        }
         track=factory.createVideoTrack("cctv-video",source);track.setEnabled(true);
+    }
+    private void startCaptureWith(CameraEnumerator enumerator)throws Exception{
+        CctvApplication.stage(this,useCamera1?"Opening compatibility camera":"Opening Camera2");
+        captureFailure=null;
+        CountDownLatch opened=new CountDownLatch(1);
+        CameraVideoCapturer.CameraEventsHandler events=new CameraVideoCapturer.CameraEventsHandler(){
+            public void onCameraError(String error){captureFailure="Camera unavailable";opened.countDown();}
+            public void onCameraDisconnected(){captureFailure="Camera disconnected";opened.countDown();}
+            public void onCameraFreezed(String error){captureFailure="Camera froze";opened.countDown();}
+            public void onCameraOpening(String name){}
+            public void onFirstFrameAvailable(){opened.countDown();}
+            public void onCameraClosed(){}
+        };
+        for(String name:enumerator.getDeviceNames())if(enumerator.isBackFacing(name)){capturer=enumerator.createCapturer(name,events);if(capturer!=null)break;}
+        if(capturer==null)for(String name:enumerator.getDeviceNames()){capturer=enumerator.createCapturer(name,events);if(capturer!=null)break;}
+        if(capturer==null)throw new IOException("No camera available");
+        capturer.initialize(texture,getApplicationContext(),source.getCapturerObserver());
+        capturer.startCapture(640,480,15);captureStarted=true;
+        if(!opened.await(10,TimeUnit.SECONDS))throw new IOException("No camera frame received");
+        if(captureFailure!=null)throw new IOException(captureFailure);
+    }
+    private void disposeCapturer(){
+        if(capturer!=null){if(captureStarted)try{capturer.stopCapture();}catch(Exception ignored){}try{capturer.dispose();}catch(Exception ignored){}}
+        capturer=null;captureStarted=false;
     }
     private void runCamera(){
         try{
-            JSONObject config=call("config",null);
+            CctvApplication.stage(this,"Authenticating camera token");
+            JSONObject config=call("config",null);initialServerTime=config.optLong("serverTime",0);
             PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
             wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"SakethCCTV:LiveCamera");
             wakeLock.setReferenceCounted(false);wakeLock.acquire();
@@ -138,18 +170,19 @@ public class LiveCameraService extends Service {
                 lastSession=offer.getString("session");
                 // Refresh temporary relay credentials before each new connection.
                 if(factory==null)prepareCapture();
-                else if(!captureStarted){capturer.startCapture(640,480,20);captureStarted=true;}
+                else if(!captureStarted){disposeCapturer();startCaptureWith(useCamera1?new Camera1Enumerator(true):new Camera2Enumerator(this));}
                 if(!first)config=call("config",null);
                 try{connect(offer,config);}catch(IOException e){if(!stopping)update("Connection interrupted • waiting for a new viewer");}
                 first=false;
                 closePeer();
-                if(captureStarted){capturer.stopCapture();captureStarted=false;}
+                disposeCapturer();
             }
         }catch(InterruptedException e){Thread.currentThread().interrupt();}
-        catch(Exception e){if(!stopping)update("Camera stopped: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}
+        catch(Throwable e){CctvApplication.failure(this,e);if(!stopping)update(e instanceof LinkageError?"WebRTC native library unavailable for this phone":"Camera stopped: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}
         finally{
+            Thread.interrupted();
             closePeer();
-            if(capturer!=null){if(captureStarted)try{capturer.stopCapture();}catch(Exception ignored){}try{capturer.dispose();}catch(Exception ignored){}}
+            disposeCapturer();
             if(track!=null)try{track.dispose();}catch(Exception ignored){}
             if(source!=null)try{source.dispose();}catch(Exception ignored){}
             if(texture!=null)try{texture.dispose();}catch(Exception ignored){}
@@ -161,11 +194,11 @@ public class LiveCameraService extends Service {
         }
     }
     private JSONObject waitOffer()throws Exception{
-        long start=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+        long start=SystemClock.elapsedRealtime();
         while(!stopping){
             try{
                 JSONObject offer=call("offer",null).optJSONObject("signal");
-                if(offer!=null&&!lastSession.equals(offer.optString("session"))&&offer.optLong("createdAt")>=wall-30000)return offer;
+                if(offer!=null&&!lastSession.equals(offer.optString("session"))&&(initialServerTime==0||offer.optLong("createdAt")>=initialServerTime-30000))return offer;
             }catch(IOException e){
                 if(e.getMessage()!=null&&e.getMessage().contains("Invalid camera token"))throw e;
                 update("Network interrupted • will retry");
@@ -196,6 +229,7 @@ public class LiveCameraService extends Service {
             public void onAddTrack(RtpReceiver receiver,MediaStream[] streams){}
         });
         if(pc==null)throw new IOException("Could not create WebRTC connection");
+        CctvApplication.stage(this,"Negotiating WebRTC session");
         update("Pairing with viewer…");
         JSONObject remote=offer.getJSONObject("description");
         SdpWait setRemote=new SdpWait();pc.setRemoteDescription(setRemote,new SessionDescription(SessionDescription.Type.OFFER,remote.getString("sdp")));setRemote.await();
@@ -211,9 +245,10 @@ public class LiveCameraService extends Service {
         long start=SystemClock.elapsedRealtime(),lost=0;
         boolean connected=false;
         while(!stopping){
+            if(captureFailure!=null)throw new IOException(captureFailure);
             PeerConnection.IceConnectionState s=ice.get();
             if(s==PeerConnection.IceConnectionState.CONNECTED||s==PeerConnection.IceConnectionState.COMPLETED){
-                if(!connected||lost!=0)update("Live • streaming with screen off supported");
+                if(!connected||lost!=0){CctvApplication.stage(this,"WebRTC connected");update("Live • streaming with screen off supported");}
                 connected=true;lost=0;
             }else if(s==PeerConnection.IceConnectionState.FAILED||s==PeerConnection.IceConnectionState.CLOSED){break;}
             else if(s==PeerConnection.IceConnectionState.DISCONNECTED){

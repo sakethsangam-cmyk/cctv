@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     }};
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
+        CctvApplication.stage(this,"Main screen opened");
         ScrollView scroll=new ScrollView(this);
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(28,28,28,28);panel.setBackgroundColor(0xff111c2c);
         scroll.addView(panel);setContentView(scroll);
@@ -40,11 +41,13 @@ public class MainActivity extends Activity {
         stop=new Button(this);stop.setText("Stop camera");panel.addView(stop);
         status=new TextView(this);status.setTextSize(16);status.setText(LiveCameraService.status);panel.addView(status);
         Button viewer=new Button(this);viewer.setText("Open live viewer");panel.addView(viewer);
+        Button diagnostics=new Button(this);diagnostics.setText("Copy diagnostics");panel.addView(diagnostics);diagnostics.setOnClickListener(v->{android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);clipboard.setPrimaryClip(android.content.ClipData.newPlainText("CCTV diagnostics",CctvApplication.diagnostics(this)));Toast.makeText(this,"Diagnostics copied without credentials",Toast.LENGTH_SHORT).show();});
+        Button compat=new Button(this);compat.setText("Compatibility live camera (screen on)");panel.addView(compat);compat.setOnClickListener(v->{if(LiveCameraService.running){Toast.makeText(this,"Stop background camera before using compatibility mode",Toast.LENGTH_SHORT).show();return;}startActivity(new Intent(this,ViewerActivity.class).putExtra("compat_camera",true));});
         Button snapshot=new Button(this);snapshot.setText("Local / snapshot camera (legacy)");panel.addView(snapshot);
         TextView note=new TextView(this);note.setText("Start from this screen. The app stays ready in the background; after two minutes idle, standby checks for a viewer once per minute. Android may end capture if the app is force-stopped, the camera permission is withdrawn, or the device overheats. Reopen and start again after reboot. No microphone access.");panel.addView(note);
         start.setOnClickListener(v->{if(token.getText().toString().trim().isEmpty()){status.setText("Enter the matching camera token");return;}checkPermissionsThenStart();});
         stop.setOnClickListener(v->{stopService(new Intent(this,LiveCameraService.class));token.setText("");status.setText("Stopping camera…");});
-        viewer.setOnClickListener(v->startActivity(new Intent(this,ViewerActivity.class)));
+        viewer.setOnClickListener(v->{CctvApplication.stage(this,"Live viewer requested");startActivity(new Intent(this,ViewerActivity.class));});
         snapshot.setOnClickListener(v->{if(LiveCameraService.running){Toast.makeText(this,"Stop live camera before using snapshot mode",Toast.LENGTH_SHORT).show();return;}startActivity(new Intent(this,SnapshotActivity.class));});
     }
     private void checkPermissionsThenStart(){
@@ -67,7 +70,7 @@ public class MainActivity extends Activity {
         i.putExtra("token",token.getText().toString().trim());
         try{
             if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
-            token.setText("");start.setEnabled(false);
+            token.setText("");start.setEnabled(false);CctvApplication.stage(this,"Foreground camera requested");
         }catch(Exception e){Toast.makeText(this,"Could not start camera from this screen",Toast.LENGTH_LONG).show();}
     }
     @Override protected void onResume(){super.onResume();handler.removeCallbacks(refresh);handler.post(refresh);}

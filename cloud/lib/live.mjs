@@ -25,7 +25,7 @@ function iceConfig(env,now){
     const credential=createHmac('sha1',env.CCTV_TURN_SHARED_SECRET).update(username).digest('base64');
     iceServers.push({urls:turn,username,credential});
   }
-  return {iceServers,relayConfigured};
+  return {iceServers,relayConfigured,serverTime:now};
 }
 export function createLiveHandler({store,env=process.env,clock=Date.now}){
  return async function handle(req){
@@ -40,7 +40,7 @@ export function createLiveHandler({store,env=process.env,clock=Date.now}){
   if(!password||password.length<24||!token||token.length<24)return json({error:'Live authentication is not configured'},503);
   if(role==='viewer'?!eq(req.headers.get('authorization'),'Bearer '+password):!eq(req.headers.get('x-camera-token'),token))
     return json({error:role==='viewer'?'Incorrect viewer password':'Invalid camera token'},401);
-  if(op==='config')return json(iceConfig(env,clock()));
+  if(op==='config'){console.info('WebRTC authenticated '+role+' '+cam);return json(iceConfig(env,clock()));}
   const now=clock(),offerPath='cctv/live/'+cam+'/offer.json',answerPath='cctv/live/'+cam+'/answer.json';
   const fresh=x=>x&&typeof x.createdAt==='number'&&now-x.createdAt>=0&&now-x.createdAt<SESSION_MS;
   try{
@@ -56,7 +56,7 @@ export function createLiveHandler({store,env=process.env,clock=Date.now}){
        if(!fresh(offer)||offer.session!==body.session)return json({error:'Pairing offer expired or replaced'},409);
      }
      await store.put(op==='offer'?offerPath:answerPath,{session:body.session,description:{type:op,sdp:body.description.sdp},createdAt:now});
-     return json({ok:true});
+     console.info('WebRTC '+op+' accepted '+cam);return json({ok:true});
    }
    const session=u.searchParams.get('session');
    if(op==='answer'&&!validSession(session))return json({error:'Invalid session'},400);
