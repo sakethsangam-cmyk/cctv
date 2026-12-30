@@ -42,6 +42,8 @@ public class LiveCameraService extends Service {
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onCreate(){
         super.onCreate();
+    }
+    private void ensureChannel(){
         if(Build.VERSION.SDK_INT>=26){
           NotificationChannel c=new NotificationChannel(CHANNEL,"Live CCTV camera",NotificationManager.IMPORTANCE_LOW);
           c.setDescription("Visible while CCTV camera is capturing");
@@ -55,10 +57,13 @@ public class LiveCameraService extends Service {
         if(!("camera1".equals(cameraId)||"camera2".equals(cameraId))||token==null||token.isEmpty()){stopSelf();return START_NOT_STICKY;}
         running=true;status="Starting visible background camera…";CctvApplication.stage(this,"Starting foreground service");
         try{
-            if(Build.VERSION.SDK_INT>=29)startForeground(NOTIFICATION,note(status),ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+            CctvApplication.stage(this,"Creating visible camera notification");
+            ensureChannel();
+            if(Build.VERSION.SDK_INT>=30)startForeground(NOTIFICATION,note(status),ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
             else startForeground(NOTIFICATION,note(status));
-        }catch(Exception e){running=false;status="Camera foreground service could not start; reopen the app and grant permission.";stopSelf();return START_NOT_STICKY;}
-        worker.execute(this::runCamera);
+            CctvApplication.stage(this,"Foreground camera service active");
+            worker.execute(this::runCamera);
+        }catch(Exception e){CctvApplication.failure(this,e);running=false;status="Camera startup failed: "+e.getClass().getSimpleName()+". Copy diagnostics.";stopSelf();return START_NOT_STICKY;}
         return START_NOT_STICKY;
     }
     private Notification note(String message){
@@ -71,7 +76,6 @@ public class LiveCameraService extends Service {
          .setContentText(message).setSmallIcon(android.R.drawable.ic_menu_camera)
          .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(pOpen)
          .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Stop camera",pStop);
-        if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
     private void update(String s){
@@ -162,6 +166,7 @@ public class LiveCameraService extends Service {
             PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
             wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"SakethCCTV:LiveCamera");
             wakeLock.setReferenceCounted(false);wakeLock.acquire();
+            CctvApplication.stage(this,"Camera authenticated; waiting for viewer");
             boolean first=true;
             while(!stopping){
                 update(first?"Ready • waiting for live viewer":"Ready • waiting for viewer to reconnect");
@@ -169,6 +174,7 @@ public class LiveCameraService extends Service {
                 if(offer==null)break;
                 lastSession=offer.getString("session");
                 // Refresh temporary relay credentials before each new connection.
+                CctvApplication.stage(this,"Viewer offer received");
                 if(factory==null)prepareCapture();
                 else if(!captureStarted){disposeCapturer();startCaptureWith(useCamera1?new Camera1Enumerator(true):new Camera2Enumerator(this));}
                 if(!first)config=call("config",null);

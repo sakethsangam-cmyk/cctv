@@ -19,17 +19,22 @@ public class MainActivity extends Activity {
     private Spinner camera;
     private TextView status;
     private Button start,stop;
+    private boolean startPending, resumed, awaitingService;
+    private long launchAt;
+    private String lastStatus="";
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable refresh=new Runnable(){public void run(){
-        status.setText(LiveCameraService.status);
+        String current=LiveCameraService.status;
         boolean running=LiveCameraService.running;
-        start.setEnabled(!running);stop.setEnabled(running);
-        token.setEnabled(!running);camera.setEnabled(!running);
+        if(awaitingService&&(running||!current.equals(lastStatus)||android.os.SystemClock.elapsedRealtime()-launchAt>10000))awaitingService=false;
+        if(!startPending&&!awaitingService)status.setText(current);
+        start.setEnabled(!running&&!startPending&&!awaitingService);stop.setEnabled(running&&!awaitingService);
+        token.setEnabled(!running&&!startPending&&!awaitingService);camera.setEnabled(!running&&!startPending&&!awaitingService);
         handler.postDelayed(this,700);
     }};
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
-        CctvApplication.stage(this,"Main screen opened");
+        // Preserve the last service stage across a crash and reopening the app.
         ScrollView scroll=new ScrollView(this);
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(28,28,28,28);panel.setBackgroundColor(0xff111c2c);
         scroll.addView(panel);setContentView(scroll);
@@ -55,24 +60,35 @@ public class MainActivity extends Activity {
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.CAMERA);
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)needed.add(Manifest.permission.POST_NOTIFICATIONS);
         if(!needed.isEmpty()){requestPermissions(needed.toArray(new String[0]),PERMISSIONS);return;}
-        launchCamera();
+        startPending=true;maybeLaunch();
     }
     @Override public void onRequestPermissionsResult(int request,String[] p,int[] results){
         super.onRequestPermissionsResult(request,p,results);
         if(request!=PERMISSIONS)return;
         for(int result:results)if(result!=PackageManager.PERMISSION_GRANTED){Toast.makeText(this,"Camera and visible notification permission are required",Toast.LENGTH_LONG).show();return;}
-        if(results.length>0)launchCamera();
+        if(results.length>0){startPending=true;maybeLaunch();}
     }
+    private void maybeLaunch(){
+        if(!startPending||!resumed||!hasWindowFocus())return;
+        startPending=false;
+        launchCamera();
+    }
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)maybeLaunch();}
     private void launchCamera(){
+        if(!resumed||!hasWindowFocus())return;
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){Toast.makeText(this,"Camera permission is required",Toast.LENGTH_LONG).show();return;}
         if(Build.VERSION.SDK_INT>=24&&!((android.app.NotificationManager)getSystemService(NOTIFICATION_SERVICE)).areNotificationsEnabled()){Toast.makeText(this,"Enable app notifications to start visible monitoring",Toast.LENGTH_LONG).show();return;}
         Intent i=new Intent(this,LiveCameraService.class).setAction(LiveCameraService.START);
         i.putExtra("camera",camera.getSelectedItemPosition()==0?"camera1":"camera2");
         i.putExtra("token",token.getText().toString().trim());
         try{
+            CctvApplication.stage(this,"Foreground camera requested from visible activity");
+            lastStatus=LiveCameraService.status;launchAt=android.os.SystemClock.elapsedRealtime();
+            awaitingService=true;start.setEnabled(false);status.setText("Starting camera service…");
             if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
-            token.setText("");start.setEnabled(false);CctvApplication.stage(this,"Foreground camera requested");
-        }catch(Exception e){Toast.makeText(this,"Could not start camera from this screen",Toast.LENGTH_LONG).show();}
+            token.setText("");
+        }catch(Exception e){awaitingService=false;CctvApplication.failure(this,e);status.setText("Camera startup rejected: "+e.getClass().getSimpleName());Toast.makeText(this,"Could not start camera. Copy diagnostics.",Toast.LENGTH_LONG).show();}
     }
-    @Override protected void onResume(){super.onResume();handler.removeCallbacks(refresh);handler.post(refresh);}
-    @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
+    @Override protected void onResume(){super.onResume();resumed=true;handler.removeCallbacks(refresh);handler.post(refresh);maybeLaunch();}
+    @Override protected void onPause(){resumed=false;handler.removeCallbacks(refresh);super.onPause();}
 }

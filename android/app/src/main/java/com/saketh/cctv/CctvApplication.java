@@ -18,11 +18,11 @@ public class CctvApplication extends Application {
             if(e.getClassName().startsWith("com.saketh.cctv")||e.getClassName().startsWith("org.webrtc"))details.append("\n").append(e.getClassName()).append(".").append(e.getMethodName()).append(":").append(e.getLineNumber());
             if(details.length()>1500)break;
         }
-        try{context.getSharedPreferences(PREF,MODE_PRIVATE).edit().putString("error",details.toString()).commit();}catch(Exception ignored){}
+        try{context.getSharedPreferences(PREF,MODE_PRIVATE).edit().putString("error",details.toString()).putString("errorStage",context.getSharedPreferences(PREF,MODE_PRIVATE).getString("stage","none")).commit();}catch(Exception ignored){}
     }
     public static String diagnostics(Context context){
         android.content.SharedPreferences p=context.getSharedPreferences(PREF,MODE_PRIVATE);
-        String out="Saketh CCTV 2.1\nDevice: "+Build.MANUFACTURER+" "+Build.MODEL+"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\nLast stage: "+p.getString("stage","none")+"\nLast Java error: "+p.getString("error","none");
+        String out="Saketh CCTV 2.2\nDevice: "+Build.MANUFACTURER+" "+Build.MODEL+"\nAndroid: "+Build.VERSION.RELEASE+" (API "+Build.VERSION.SDK_INT+")\nLast stage: "+p.getString("stage","none")+"\nError stage: "+p.getString("errorStage","none")+"\nLast Java error: "+p.getString("error","none");
         if(Build.VERSION.SDK_INT>=30)try{
             ActivityManager am=(ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
             List<ApplicationExitInfo> exits=am.getHistoricalProcessExitReasons(context.getPackageName(),0,3);
