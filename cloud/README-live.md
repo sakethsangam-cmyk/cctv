@@ -25,3 +25,6 @@ The viewer sends encrypted WebRTC media peer-to-peer or via a configured TURN re
 - `node --test test/api.test.mjs` from cloud/
 - The GitHub Actions workflow runs a browser smoke test with a simulated camera and verifies actual video frames over WebRTC. The fake camera and local test signaling store exist only in test code.
 - Real phone/browser, NAT and relay testing is required before relying on the application for security.
+
+## Native Android background mode
+Version 2.0 adds native WebRTC capture to the Android app with a visible camera foreground service, a Stop notification action, stand-by pairing, and in-app viewer. Start the service manually while the app is visible. It can continue a stream with the screen locked; actual behavior depends on device and Android power management. No automatic start after reboot. While idle the camera is off, but the service polls signaling (after the initial window, once per minute per phone). This can exhaust the shared Hobby free quota; stop the service when not needed.

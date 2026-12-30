@@ -73,3 +73,6 @@ The separate cloud deployment is in [cloud/](cloud/README.md). Configure private
 
 ## WebRTC live streaming
 For direct real-time video and optional TURN relay, see [cloud/README-live.md](cloud/README-live.md).
+
+## Android 2.0: background WebRTC live camera
+Install the latest debug APK from GitHub Actions. On the camera phone, open Saketh CCTV, select its camera slot, enter its existing token, grant camera and notification permissions and press Start background camera while the app is visible. The ongoing foreground-service notification has a Stop control. Lock the screen only after starting. On your main phone, use Open live viewer and the viewer password. The original local/snapshot mode is still present. Live camera capture begins when a viewer connects, and stops when no viewer is connected. Standby checks for new viewers every minute after the initial pairing period. Standby requests count against Vercel Blob limits, so stop when not needed. No automatic capture after a reboot, force-stop or permission revocation. Android vendor power management and Doze may interrupt network or camera access; test on each device. Continuous remote sessions may need TURN. APK is debug-signed; uninstall an incompatible older debug APK if Android rejects the update.
