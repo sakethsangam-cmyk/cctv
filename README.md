@@ -67,3 +67,6 @@ The test simulates two cameras with generated JPEGs and checks authentication, i
 
 ## Next upgrades
 Continuous video recording, foreground-service capture with visible notification, encrypted remote viewing, camera setup QR codes, local motion alerts, and a verified release APK can be added in an iteration.
+
+## Vercel remote snapshot dashboard
+The separate cloud deployment is in [cloud/](cloud/README.md). Configure private storage and credentials before using remote camera uploads; the original local server is unchanged.

@@ -54,7 +54,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         start=new Button(this);start.setText("Start camera");panel.addView(start);
         stop=new Button(this);stop.setText("Stop camera");stop.setEnabled(false);panel.addView(stop);
         status=new TextView(this);status.setText("Idle • camera is not recording");status.setGravity(Gravity.CENTER_VERTICAL);panel.addView(status);
-        TextView help=new TextView(this);help.setText("Keep this app open and connect to your trusted Wi-Fi. Recording stops when the app leaves the foreground.");panel.addView(help);
+        TextView help=new TextView(this);help.setText("Keep this app open. Local HTTP sends frequent frames; HTTPS sends remote snapshots every 30 seconds. Camera capture stops when the app leaves the foreground.");panel.addView(help);
         setContentView(root);
         preview.getHolder().addCallback(this);
         start.setOnClickListener(v->{
@@ -100,7 +100,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             camera.setPreviewCallback((bytes,cam)->{
                 long now=SystemClock.elapsedRealtime();
                 if(!streaming || now<nextFrame || !sending.compareAndSet(false,true))return;
-                nextFrame=now+500;
+                nextFrame=now+("https".equals(endpoint.getProtocol())?30000:500);
                 byte[] frame=bytes.clone();
                 worker.execute(()->{
                     HttpURLConnection conn=null;
