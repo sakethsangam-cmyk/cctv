@@ -1,0 +1,9 @@
+server/data/
+server/.venv/
+__pycache__/
+*.pyc
+android/.gradle/
+android/local.properties
+android/.idea/
+android/app/build/
+android/build/

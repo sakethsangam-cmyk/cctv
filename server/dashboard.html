@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saketh CCTV</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#e7eef8;background:#0b101a;color-scheme:dark}*{box-sizing:border-box}body{margin:0}header{border-bottom:1px solid #253043;padding:18px 5%;display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:20px;margin:0;letter-spacing:.02em}header small{color:#91a3bd}main{padding:28px 5%;max-width:1450px;margin:auto}.top{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}h2{font-size:27px;margin:0 0 6px}p{color:#9aabc3;margin:0 0 22px}.pill{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:#a9bed4;background:#172333;border:1px solid #283d56;border-radius:99px;padding:6px 11px}.dot{width:8px;height:8px;border-radius:50%;background:#68758c}.online .dot{background:#45dfa7;box-shadow:0 0 9px #45dfa788}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}.card{border:1px solid #283548;background:#121b29;border-radius:12px;overflow:hidden}.cardhead{display:flex;justify-content:space-between;align-items:center;padding:14px 16px}.feed{position:relative;aspect-ratio:4/3;background:#080c12;display:grid;place-items:center;color:#798ba3;text-align:center}.feed img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.feed img[hidden]{display:none}.meta{padding:13px 16px;font-size:12px;color:#9aabc3;display:flex;justify-content:space-between;gap:6px}.section{margin-top:36px}h3{margin:0;font-size:20px}.events{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-top:16px}.event{background:#121b29;border:1px solid #283548;border-radius:9px;overflow:hidden;color:inherit;text-decoration:none}.event img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}.event div{padding:10px;font-size:13px}.event small{display:block;color:#9aabc3;margin-top:4px}#notice{color:#ffbf86;font-size:13px;margin-top:10px}@media(max-width:650px){.grid{grid-template-columns:1fr}main{padding:20px 4%}}
+</style>
+<header><h1>◉ Saketh CCTV</h1><small>Private local monitoring</small></header>
+<main><div class="top"><div><h2>Live cameras</h2><small style="color:#9aabc3">Entrance & counter</small></div><span class="pill" id="count">Connecting…</span></div><div id="notice"></div>
+<div class="grid" id="cameras"></div><section class="section"><h3>Motion snapshots</h3><div class="events" id="events"></div><p id="empty" style="margin-top:15px">No motion snapshots yet.</p></section></main>
+<script>
+const cameras=document.querySelector('#cameras'), items={};
+for(const [id,name] of [['camera1','Entrance'],['camera2','Counter']]){
+ const el=document.createElement('article');el.className='card';el.innerHTML='<div class="cardhead"><strong></strong><span class="pill"><span class="dot"></span><span class="status">Offline</span></span></div><div class="feed"><span>Waiting for camera</span><img alt="Live camera feed" hidden></div><div class="meta"><span class="last">No signal</span><span class="motion">Motion —</span></div>';
+ el.querySelector('strong').textContent=name;cameras.append(el);items[id]=el;
+}
+let busy=false;
+async function refresh(){
+ if(busy)return;busy=true;
+ try{
+ const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error();const list=await r.json();
+ document.querySelector('#count').textContent=list.filter(x=>x.online).length+' / '+list.length+' online';
+ document.querySelector('#notice').textContent='';
+ await Promise.all(list.map(async c=>{
+ const el=items[c.id],img=el.querySelector('img'), old=img.dataset.url;
+ el.querySelector('.pill').classList.toggle('online',c.online);
+ el.querySelector('.status').textContent=c.online?'Live':'Offline';
+ el.querySelector('.last').textContent=c.last?'Last frame '+new Date(c.last*1000).toLocaleTimeString():'No signal';
+ el.querySelector('.motion').textContent=c.online?'Motion score '+c.motion:'Motion —';
+ if(!c.online){img.hidden=true;img.removeAttribute('src');if(old)URL.revokeObjectURL(old);delete img.dataset.url;return;}
+ try{const frame=await fetch('/api/camera/'+c.id+'/latest',{cache:'no-store'});if(!frame.ok)throw Error();const url=URL.createObjectURL(await frame.blob());img.src=url;img.dataset.url=url;img.hidden=false;if(old)URL.revokeObjectURL(old);}catch{img.hidden=true;}
+ }));
+ }catch{document.querySelector('#notice').textContent='Server connection interrupted. Retrying…';document.querySelector('#count').textContent='Disconnected';for(const el of Object.values(items)){el.querySelector('img').hidden=true;el.querySelector('.status').textContent='Disconnected';el.querySelector('.pill').classList.remove('online');}}
+ finally{busy=false;}
+}
+let lastEvents='';
+async function events(){try{const r=await fetch('/api/events');if(!r.ok)return;const list=await r.json(),key=list.map(x=>x.file).join();if(key===lastEvents)return;lastEvents=key;const box=document.querySelector('#events');box.replaceChildren();document.querySelector('#empty').hidden=list.length>0;
+ for(const e of list){const a=document.createElement('a');a.className='event';a.href='/snapshot/'+encodeURIComponent(e.file);a.target='_blank';a.rel='noopener';const img=document.createElement('img');img.src=a.href;img.loading='lazy';img.alt='Motion snapshot';const div=document.createElement('div');div.textContent=e.camera;const t=document.createElement('small');t.textContent=new Date(e.time*1000).toLocaleString();div.append(t);a.append(img,div);box.append(a);}
+}catch{}}
+refresh();events();setInterval(refresh,650);setInterval(events,5000);
+</script></html>
